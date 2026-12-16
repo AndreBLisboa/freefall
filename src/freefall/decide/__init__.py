@@ -13,6 +13,8 @@ Specs:
                                  e.g. jev:openrouter:typesafe/jev-1.14
   nemotron[:<model>]             NVIDIA Nemotron 3.5 Decision on your own
                                  vLLM or SGLang server (text only, no key)
+  nightwatch[:<model>]           NightWatch-0.8B on your own d3 server
+                                 (reads the screen, no key)
 """
 
 from __future__ import annotations
@@ -40,6 +42,7 @@ DECIDERS: dict[str, str] = {
     "jev": "jev",
     "typesafe": "jev",
     "nemotron": "nemotron",
+    "nightwatch": "nightwatch",
 }
 
 

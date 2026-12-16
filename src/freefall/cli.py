@@ -122,6 +122,7 @@ def _key_vendor(spec: str) -> str | None:
         "fake",
         "off",  # push to talk turned off (audio/stt.py OffSTT)
         "nemotron",
+        "nightwatch",
         "ollama",
         "lmstudio",
         "vllm",
@@ -1471,7 +1472,7 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("--provider", help="vendor:model, e.g. openrouter:anthropic/claude-haiku-5.5")
     r.add_argument(
         "--decider",
-        help="local | openai:gpt-6-luna | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron",
+        help="local | openai:gpt-6-luna | gemini-decision[:gemini-decision-2] | structured:<provider> | jev | nemotron | nightwatch",
     )
     r.add_argument("--text", help="task text")
     r.add_argument("--voice", action="store_true", help="listen on the microphone")

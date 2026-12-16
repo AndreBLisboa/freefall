@@ -15,7 +15,7 @@ the user's own configuration instead of taking the caller's word:
   out of the check);
 - local ones that send nothing off this computer: the offline deciders, the
   scripted `fake` provider, and self-hosted servers (Ollama, LM Studio,
-  vLLM, OpenAI-compatible, Nemotron) whose configured address is loopback.
+  vLLM, OpenAI-compatible, Nemotron, NightWatch) whose configured address is loopback.
 
 Anything else is refused with a ValueError that says what is allowed. It is
 never replaced by another backend.
@@ -33,7 +33,12 @@ OFFLINE_DECIDERS = frozenset({"local", "heuristic", "none", "fake"})
 OFFLINE_PROVIDERS = frozenset({"fake"})
 # Vendors that talk to a server the user runs: local only when its configured
 # address is loopback (Config.base_url, which the user config sets).
-SELF_HOSTED = frozenset({"openai-compatible", "ollama", "lmstudio", "vllm", "nemotron"})
+SELF_HOSTED = frozenset({"openai-compatible", "ollama", "lmstudio", "vllm", "nemotron", "nightwatch"})
+# Self-hosted deciders that have a default address when the user sets none.
+DEFAULT_SERVERS = {
+    "nemotron": "http://127.0.0.1:8000/v1",  # decide/nemotron.py's default
+    "nightwatch": "http://127.0.0.1:8000/v1",  # decide/nightwatch.py's default
+}
 
 
 def _loopback_server(cfg: Config, vendor: str) -> bool:
@@ -41,8 +46,8 @@ def _loopback_server(cfg: Config, vendor: str) -> bool:
         url = cfg.base_url(vendor)
     except ValueError:
         return False
-    if not url and vendor == "nemotron":
-        url = "http://127.0.0.1:8000/v1"  # decide/nemotron.py's default
+    if not url:
+        url = DEFAULT_SERVERS.get(vendor, "")
     return _is_loopback(urlsplit(url).hostname)
 
 
