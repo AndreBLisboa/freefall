@@ -258,6 +258,7 @@ def test_p1_a_dialog_in_front_with_a_click_pending_asks_and_no_sends_nothing(lin
         "com.apple.LocalAuthentication.UIAgent",
         "CredentialUIBroker.exe",  # Windows Security's credential prompt
         "consent.exe",  # User Account Control
+        "smartscreen.exe",  # Microsoft Defender SmartScreen, Gatekeeper's counterpart
         None,  # unreadable
     ],
 )
