@@ -295,6 +295,8 @@ import Testing
         #expect(r(["nemotron"]).isEmpty)  // its default address is this Mac
         #expect(r(["nemotron"], baseURL: { _ in "http://127.0.0.1:8000/v1" }).isEmpty)
         #expect(r(["nemotron"], baseURL: { _ in "http://gpu-box.lan:8000/v1" }) == ["the Nemotron server at gpu-box.lan"])
+        #expect(r(["nightwatch"]).isEmpty)  // its default address is this Mac
+        #expect(r(["nightwatch"], baseURL: { _ in "http://gpu-box.lan:8000/v1" }) == ["the NightWatch server at gpu-box.lan"])
         #expect(r(["openai:gpt-6-luna"], openAIKey: true) == ["OpenAI"])  // named once
         // The same names as the app's own settings, so a brain the app started asks nothing new.
         #expect(Disclosure.recipients(provider: "OpenRouter", model: "google/gemini-3.1-flash-lite", liveProvider: nil,

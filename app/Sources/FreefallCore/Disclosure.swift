@@ -61,7 +61,8 @@ public enum Disclosure {
     ]
     /// Servers the user runs: named only when their address is not loopback.
     private static let selfHosted: [String: String] = [
-        "ollama": "Ollama", "lmstudio": "LM Studio", "vllm": "vLLM", "nemotron": "Nemotron", "openai-compatible": "model",
+        "ollama": "Ollama", "lmstudio": "LM Studio", "vllm": "vLLM", "nemotron": "Nemotron", "nightwatch": "NightWatch",
+        "openai-compatible": "model",
     ]
 
     /// Stands in for the speech-to-text of an older brain that reports its
@@ -146,7 +147,7 @@ public enum Disclosure {
         case "structured":
             guard let inner = rest.split(separator: ":").first else { return nil }
             return inner.lowercased() == "openai" ? nil : company(vendor: String(inner))
-        default: return nil  // local, heuristic, none, fake, nemotron, openai and its aliases
+        default: return nil  // local, heuristic, none, fake, nemotron, nightwatch, openai and its aliases
         }
     }
 
