@@ -14,11 +14,10 @@ app is opened by its bundle id (`/usr/bin/open -b`) and read back again.
 On macOS the frontmost app is read from LaunchServices (`lsappinfo`),
 which is always current: NSWorkspace's frontmostApplication is refreshed on
 the main run loop, which the CLI does not run, so it can be stale. On
-Windows the target is the foreground window itself, not its process
-(`WindowsFrontApp`): a process can have several top-level windows (two
-Notepad documents), and only the one that was in front may get the keys.
-Other platforms have no reader (`make_front_app` returns None): no target
-is recorded and keyboard lines go to whichever app has focus, as before.
+Windows it is the foreground window itself, not its process
+(`WindowsFrontApp`). Other platforms have no reader (`make_front_app`
+returns None): no target is recorded and keyboard lines go to whichever app
+has focus, as before.
 """
 
 from __future__ import annotations
@@ -46,9 +45,8 @@ _NAME = re.compile(r'"LSDisplayName"\s*=\s*"(.*)"\s*$', re.M)
 
 
 class FrontApp(Protocol):
-    """The ids it reads and takes are opaque to the brain, which only stores
-    and compares them: the process id on macOS, the foreground window's
-    handle on Windows (`WindowsFrontApp`)."""
+    """Ids are opaque to the brain: a process id on macOS, a window handle on
+    Windows."""
 
     def front_pid(self) -> int | None:
         """The frontmost app's id, None if it cannot be read."""
@@ -158,21 +156,17 @@ PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 
 
 class WindowsFrontApp:
-    """The foreground window (user32). The id it reads is the window's handle
-    (HWND), not its process: a process can have several top-level windows,
-    and a target recorded on one of them must never be satisfied by another
-    (the same app's second document, or a window left after the target was
-    closed). Each handle read is remembered with the process that owned it
-    then; `activate` brings back that exact window, only while it still
-    exists, is visible and belongs to that process (a closed window's handle
-    can be reused), and never another window instead. Windows lets only the
+    """The foreground window (user32). Its id is the window handle, not the
+    process: a process can have several top-level windows, and the keys must
+    go to the one that was in front, never to another. Windows lets only the
     process that owns the foreground, or one attached to its input thread,
     move it: activation attaches to that thread for the call, so no key is
     pressed to unlock it. There is no bundle id to open an app by, so the
     `open_app` fallback fails closed; `bundle_id` is the executable's name."""
 
     def __init__(self) -> None:
-        # Window handle -> the process that owned it when it was read.
+        # The process that owned each handle when it was read: a closed
+        # window's handle can be reused by another process.
         self._owner: dict[int, int] = {}
 
     def _pid_of(self, hwnd) -> int | None:
@@ -182,8 +176,6 @@ class WindowsFrontApp:
         return pid.value or None
 
     def front_pid(self) -> int | None:
-        """The foreground window's handle, None if there is none or its
-        process cannot be read."""
         try:
             hwnd = _win32().user32.GetForegroundWindow()
             pid = self._pid_of(hwnd) if hwnd else None
@@ -195,10 +187,7 @@ class WindowsFrontApp:
         return hwnd
 
     def activate(self, pid: int) -> bool:
-        """Bring the window `pid` (a handle `front_pid` read) to the front.
-        False, and nothing activated, if it was never read, was closed, is
-        hidden, or its handle now belongs to another process."""
-        hwnd = pid
+        hwnd = pid  # a handle front_pid read
         try:
             w = _win32()
             owner = self._owner.get(hwnd)
@@ -224,8 +213,7 @@ class WindowsFrontApp:
         return False
 
     def bundle_id(self, pid: int) -> str | None:
-        """The executable's file name, lowercased (`notepad.exe`), of the
-        process that owned the window `pid` when it was read."""
+        """The executable's file name, lowercased (`notepad.exe`)."""
         owner = self._owner.get(pid)
         return None if owner is None else self._exe_name(owner)
 
@@ -257,9 +245,9 @@ def bring_to_front(
     poll_s: float = REFOCUS_POLL_S,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str | None:
-    """Bring `pid` (an id `front.front_pid` read) to the front and wait until
-    it is frontmost. Returns how it got there ("already", "activate", "open")
-    only once the frontmost app has been read back as `pid`; None if it never was (activation declined or not
+    """Bring `pid` to the front and wait until it is frontmost. Returns how it
+    got there ("already", "activate", "open") only once the frontmost app has
+    been read back as `pid`; None if it never was (activation declined or not
     obeyed, and the `open -b` fallback did not bring it either)."""
     if front.front_pid() == pid:
         return "already"
