@@ -860,7 +860,7 @@ windows_only = pytest.mark.skipif(sys.platform != "win32", reason="reads the rea
 def test_windows_names_a_process_by_its_executable():
     assert WindowsFrontApp()._exe_name(os.getpid()) == os.path.basename(sys.executable).lower()
     assert WindowsFrontApp()._exe_name(0) is None  # the idle process cannot be opened
-    assert WindowsFrontApp().bundle_id(os.getpid()) is None  # not a window it read
+    assert WindowsFrontApp().bundle_id(os.getpid()) is None  # a process id alone is not a window id
 
 
 @windows_only
@@ -888,6 +888,7 @@ class FakeDesktop:
         self.windows = {h: list(v) for h, v in windows.items()}
         self.foreground = foreground
         self.set_foreground: list[int] = []
+        self.after_set_foreground = None  # runs once SetForegroundWindow has succeeded
 
     def close(self, hwnd):
         del self.windows[hwnd]
@@ -918,6 +919,8 @@ class FakeDesktop:
     def SetForegroundWindow(self, hwnd):
         self.set_foreground.append(hwnd)
         self.foreground = hwnd
+        if self.after_set_foreground is not None:
+            self.after_set_foreground(self)
         return True
 
     def AttachThreadInput(self, a, b, attach):
@@ -956,7 +959,7 @@ def two_documents(monkeypatch, *, foreground=WIN_A):
 def test_windows_target_is_the_window_not_its_process(monkeypatch):
     desk, app = two_documents(monkeypatch)
     target = app.front_pid()
-    assert target == WIN_A
+    assert target == focus._window_id(WIN_A, NOTEPAD)
     desk.foreground = WIN_B
     assert app.front_pid() != target
 
@@ -988,6 +991,18 @@ def test_windows_target_handle_reused_by_another_process_is_not_activated(monkey
     desk.close(WIN_A)
     desk.windows[WIN_A] = [OTHER_PID, True, False]
     assert app.activate(target) is False and desk.set_foreground == []
+
+
+def reuse_a_after_activation(desk):
+    desk.windows[WIN_A][0] = OTHER_PID
+
+
+def test_windows_owner_changed_between_activation_and_read_back_is_not_the_target(monkeypatch):
+    desk, app = two_documents(monkeypatch)
+    target = app.front_pid()
+    desk.foreground = WIN_TERM
+    desk.after_set_foreground = reuse_a_after_activation
+    assert bring_to_front(app, target) is None
 
 
 def test_windows_hidden_target_is_not_activated_and_a_minimized_one_is_restored(monkeypatch):
@@ -1037,6 +1052,15 @@ def test_windows_confirmed_type_goes_to_the_recorded_window_or_nowhere(monkeypat
         assert WIN_B not in desk.set_foreground
     else:
         assert sink.sent == [('type "hello"', False)] and sent_front == [typed_into]
+
+
+def test_windows_owner_changed_after_activation_sends_nothing(monkeypatch):
+    desk, _ = two_documents(monkeypatch)
+    desk.after_set_foreground = reuse_a_after_activation
+    brain, sink, ks, sent_front = cli_brain(WinFront(desk), switch_to=WIN_TERM)
+    t = dispatch(brain, 'type "hello"')
+    assert desk.set_foreground == [WIN_A]
+    assert sink.sent == [] and t.extra["error"] == TARGET_NOT_IN_FRONT and ks.stopped
 
 
 def test_windows_another_window_of_the_target_process_in_front_is_not_the_target(monkeypatch):

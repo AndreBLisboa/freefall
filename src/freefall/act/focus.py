@@ -153,21 +153,27 @@ def _win32() -> SimpleNamespace:
 
 SW_RESTORE = 9
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+_HWND_BITS = 64
+
+
+def _window_id(hwnd: int, pid: int) -> int:
+    return pid << _HWND_BITS | hwnd
+
+
+def _split_id(window_id: int) -> tuple[int, int]:
+    return window_id & ((1 << _HWND_BITS) - 1), window_id >> _HWND_BITS
 
 
 class WindowsFrontApp:
-    """The foreground window (user32). Its id is the window handle, not the
-    process: a process can have several top-level windows, and the keys must
-    go to the one that was in front, never to another. Windows lets only the
-    process that owns the foreground, or one attached to its input thread,
-    move it: activation attaches to that thread for the call, so no key is
+    """The foreground window (user32). Its id is the window handle and the
+    process that owned it when it was read (`_window_id`): a process can have
+    several top-level windows, and the keys must go to the one that was in
+    front, never to another; a closed window's handle can be reused by
+    another process, which then reads back as a different id. Windows lets
+    only the process that owns the foreground, or one attached to its input
+    thread, move it: activation attaches to that thread for the call, so no key is
     pressed to unlock it. There is no bundle id to open an app by, so the
     `open_app` fallback fails closed; `bundle_id` is the executable's name."""
-
-    def __init__(self) -> None:
-        # The process that owned each handle when it was read: a closed
-        # window's handle can be reused by another process.
-        self._owner: dict[int, int] = {}
 
     def _pid_of(self, hwnd) -> int | None:
         w = _win32()
@@ -181,17 +187,13 @@ class WindowsFrontApp:
             pid = self._pid_of(hwnd) if hwnd else None
         except Exception:
             return None
-        if pid is None:
-            return None
-        self._owner[hwnd] = pid
-        return hwnd
+        return None if pid is None else _window_id(hwnd, pid)
 
     def activate(self, pid: int) -> bool:
-        hwnd = pid  # a handle front_pid read
+        hwnd, owner = _split_id(pid)
         try:
             w = _win32()
-            owner = self._owner.get(hwnd)
-            if owner is None or not w.user32.IsWindow(hwnd) or self._pid_of(hwnd) != owner:
+            if not owner or not w.user32.IsWindow(hwnd) or self._pid_of(hwnd) != owner:
                 return False
             if not w.user32.IsWindowVisible(hwnd):
                 return False
@@ -214,8 +216,8 @@ class WindowsFrontApp:
 
     def bundle_id(self, pid: int) -> str | None:
         """The executable's file name, lowercased (`notepad.exe`)."""
-        owner = self._owner.get(pid)
-        return None if owner is None else self._exe_name(owner)
+        owner = _split_id(pid)[1]
+        return self._exe_name(owner) if owner else None
 
     def _exe_name(self, pid: int) -> str | None:
         try:
