@@ -859,16 +859,12 @@ windows_only = pytest.mark.skipif(sys.platform != "win32", reason="reads the rea
 
 @windows_only
 def test_windows_names_a_process_by_its_executable():
-    assert WindowsFrontApp()._exe_name(os.getpid()) == os.path.basename(sys.executable).lower()
+    # Tied to this test's own process; whatever is in front is read on the fake desktop below.
+    exe = os.path.basename(sys.executable).lower()
+    assert WindowsFrontApp()._exe_name(os.getpid()) == exe
+    assert WindowsFrontApp().bundle_id(focus._window_id(1, os.getpid())) == exe
     assert WindowsFrontApp()._exe_name(0) is None  # the idle process cannot be opened
     assert WindowsFrontApp().bundle_id(os.getpid()) is None  # a process id alone is not a window id
-
-
-@windows_only
-def test_windows_front_pid_is_a_running_process_window_or_none():
-    app = WindowsFrontApp()
-    hwnd = app.front_pid()  # None on a desktop with no foreground window (a CI runner)
-    assert hwnd is None or app.bundle_id(hwnd) is not None
 
 
 @windows_only
@@ -883,13 +879,15 @@ NOTEPAD, TERM_PID, OTHER_PID = 41, 42, 43
 
 
 class FakeDesktop:
-    """Windows as handle -> [pid, visible, minimized], and the foreground one."""
+    """Windows as handle -> [pid, visible, minimized], the foreground one, and
+    the executables that can be read (pid -> path)."""
 
     def __init__(self, windows, foreground):
         self.windows = {h: list(v) for h, v in windows.items()}
         self.foreground = foreground
         self.set_foreground: list[int] = []
         self.after_set_foreground = None  # runs once SetForegroundWindow has succeeded
+        self.images: dict[int, str] = {}
 
     def close(self, hwnd):
         del self.windows[hwnd]
@@ -930,6 +928,16 @@ class FakeDesktop:
     def GetCurrentThreadId(self):
         return 1
 
+    def OpenProcess(self, access, inherit, pid):
+        return pid if pid in self.images else 0  # the process handle is its pid
+
+    def QueryFullProcessImageNameW(self, handle, flags, buf, size):
+        buf.value = self.images[handle]
+        return True
+
+    def CloseHandle(self, handle):
+        return True
+
 
 class _Dword:
     def __init__(self, value=0):
@@ -938,7 +946,7 @@ class _Dword:
 
 def fake_win32(monkeypatch, desk):
     ns = focus.SimpleNamespace(
-        ctypes=focus.SimpleNamespace(byref=lambda x: x),
+        ctypes=focus.SimpleNamespace(byref=lambda x: x, create_unicode_buffer=lambda n: _Dword("")),
         wintypes=focus.SimpleNamespace(DWORD=_Dword),
         user32=desk,
         kernel32=desk,
@@ -1004,6 +1012,15 @@ def test_windows_owner_changed_between_activation_and_read_back_is_not_the_targe
     desk.foreground = WIN_TERM
     desk.after_set_foreground = reuse_a_after_activation
     assert bring_to_front(app, target) is None
+
+
+def test_windows_a_front_window_whose_executable_cannot_be_read_is_a_target_with_no_name(monkeypatch):
+    desk, app = two_documents(monkeypatch)
+    desk.images = {NOTEPAD: "C:\\Windows\\System32\\notepad.exe"}
+    assert app.bundle_id(app.front_pid()) == "notepad.exe"
+    desk.foreground = WIN_TERM  # an elevated or protected process: its image is not readable
+    target = app.front_pid()
+    assert target == focus._window_id(WIN_TERM, TERM_PID) and app.bundle_id(target) is None
 
 
 def test_windows_hidden_target_is_not_activated_and_a_minimized_one_is_restored(monkeypatch):
