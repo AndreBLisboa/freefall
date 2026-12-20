@@ -1071,7 +1071,9 @@ class Brain:
         refused (the click brought nothing that can be confirmed), and any
         other app in front is adopted as the target only after the user says
         yes at a terminal prompt (`_ask_to_adopt`; system agents and an
-        unreadable bundle id are refused without asking). On success the target is kept in `_send_to`
+        unreadable bundle id are refused without asking). A target whose bundle
+        id cannot be read, or a system agent, is refused the same way, before
+        anything is activated. On success the target is kept in `_send_to`
         for `_still_in_front`."""
         if not self._refocus_due or self.front_app is None or not sends_keys(cmd) or self._stopping():
             return None
@@ -1104,6 +1106,14 @@ class Brain:
             self._log("refocus", line=cmd.verb, result="adopted")
         elif front != target and front != answered_in:
             return self._refuse_keys(cmd, "other_app_in_front")
+        else:
+            # The same floor as adoption: never activate or type into an app
+            # whose bundle id (executable) cannot be read, or a system agent.
+            bundle = await asyncio.to_thread(self.front_app.bundle_id, target)
+            if bundle is None:
+                return self._refuse_keys(cmd, "target_bundle_unknown")
+            if bundle.lower() in ADOPT_NEVER:
+                return self._refuse_keys(cmd, "target_never")
         how = await asyncio.to_thread(bring_to_front, self.front_app, target)
         self._log("refocus", line=cmd.verb, result="ok" if how else "not_in_front", via=how)
         if not how:

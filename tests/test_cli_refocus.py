@@ -152,6 +152,15 @@ def test_a_target_that_does_not_come_back_refuses_the_line_and_types_nothing(mon
     assert ks.stopped
 
 
+@pytest.mark.parametrize("bundle", [None, "com.apple.SecurityAgent"])
+def test_an_unreadable_or_system_agent_target_is_not_activated_and_gets_no_keys(bundle):
+    front = FakeFront(bundles={**BUNDLES, TARGET: bundle})
+    brain, sink, ks, sent_front = cli_brain(front)
+    t = dispatch(brain, 'type "hello"')
+    assert front.activated == [] and front.front == TERMINAL
+    assert sink.sent == [] and t.extra["error"] == TARGET_NOT_IN_FRONT
+
+
 def test_no_prompt_no_refocus():
     front = FakeFront(front=TERMINAL)
     brain, sink, ks, sent_front = cli_brain(front, risk=0)
@@ -874,8 +883,9 @@ def test_windows_refuses_to_activate_a_window_it_never_read():
 
 
 # A fake Win32 desktop: runs on any OS, no real window is touched.
-WIN_A, WIN_B, WIN_TERM = 0x1A, 0x1B, 0x7E
+WIN_A, WIN_B, WIN_TERM, WIN_ELEVATED = 0x1A, 0x1B, 0x7E, 0x5E
 NOTEPAD, TERM_PID, OTHER_PID = 41, 42, 43
+NOTEPAD_EXE = "C:\\Windows\\System32\\notepad.exe"
 
 
 class FakeDesktop:
@@ -961,6 +971,7 @@ def two_documents(monkeypatch, *, foreground=WIN_A):
         {WIN_A: (NOTEPAD, True, False), WIN_B: (NOTEPAD, True, False), WIN_TERM: (TERM_PID, True, False)},
         foreground,
     )
+    desk.images = {NOTEPAD: NOTEPAD_EXE, TERM_PID: "C:\\Program Files\\WindowsApps\\WindowsTerminal.exe"}
     fake_win32(monkeypatch, desk)
     return desk, WindowsFrontApp()
 
@@ -1016,11 +1027,11 @@ def test_windows_owner_changed_between_activation_and_read_back_is_not_the_targe
 
 def test_windows_a_front_window_whose_executable_cannot_be_read_is_a_target_with_no_name(monkeypatch):
     desk, app = two_documents(monkeypatch)
-    desk.images = {NOTEPAD: "C:\\Windows\\System32\\notepad.exe"}
     assert app.bundle_id(app.front_pid()) == "notepad.exe"
-    desk.foreground = WIN_TERM  # an elevated or protected process: its image is not readable
+    desk.windows[WIN_ELEVATED] = [OTHER_PID, True, False]  # an elevated or protected process
+    desk.foreground = WIN_ELEVATED
     target = app.front_pid()
-    assert target == focus._window_id(WIN_TERM, TERM_PID) and app.bundle_id(target) is None
+    assert target == focus._window_id(WIN_ELEVATED, OTHER_PID) and app.bundle_id(target) is None
 
 
 def test_windows_hidden_target_is_not_activated_and_a_minimized_one_is_restored(monkeypatch):
@@ -1070,6 +1081,18 @@ def test_windows_confirmed_type_goes_to_the_recorded_window_or_nowhere(monkeypat
         assert WIN_B not in desk.set_foreground
     else:
         assert sink.sent == [('type "hello"', False)] and sent_front == [typed_into]
+
+
+@pytest.mark.parametrize("image", [None, "C:\\Windows\\System32\\CredentialUIBroker.exe"])
+def test_windows_an_unreadable_or_protected_target_is_not_activated_and_gets_no_keys(monkeypatch, image):
+    desk, _ = two_documents(monkeypatch)
+    desk.images[NOTEPAD] = image
+    if image is None:
+        del desk.images[NOTEPAD]  # elevated or protected: its executable cannot be read
+    brain, sink, ks, sent_front = cli_brain(WinFront(desk), switch_to=WIN_TERM)
+    t = dispatch(brain, 'type "hello"')
+    assert desk.set_foreground == [] and desk.foreground == WIN_TERM
+    assert sink.sent == [] and t.extra["error"] == TARGET_NOT_IN_FRONT and ks.stopped
 
 
 def test_windows_owner_changed_after_activation_sends_nothing(monkeypatch):
